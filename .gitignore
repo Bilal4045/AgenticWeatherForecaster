@@ -1,0 +1,6 @@
+@"
+.venv/
+*.parquet
+__pycache__/
+.env
+"@ | Set-Content .gitignore

@@ -1,0 +1,147 @@
+
+======================================================================
+1. DATASET OVERVIEW
+======================================================================
+rows: 37879 | columns: 23
+local time range: 2022-08-05 05:00:00+05:00  ->  2026-11-30 11:00:00+05:00
+years covered: 4.32
+missing hours in timeline: 0
+missing values: 0
+
+======================================================================
+2. TARGET STATISTICS
+======================================================================
+                        mean    std   min  median    max   skew  outliers_%  zeros_%
+metric                                                                              
+us_aqi                112.67  31.00  14.0   107.0  218.0   0.38        0.01     0.00
+temperature_2m         21.76   7.86   1.8    22.6   44.3  -0.09        0.00     0.00
+precipitation           0.12   0.69   0.0     0.0   21.5  10.07       10.65    89.35
+relative_humidity_2m   59.98  19.81   7.0    61.0  100.0  -0.26        0.00     0.00
+uv_index                1.26   2.10   0.0     0.0   10.7   1.82       10.50    52.14
+wind_speed_10m          6.80   3.77   0.0     6.2   35.2   1.19        2.84     0.05
+
+How to read: skew far from 0 = long tail (precipitation, AQI); zeros_% high = many hours with nothing (precipitation, UV at night).
+
+======================================================================
+3. DISTRIBUTIONS
+======================================================================
+  [saved] eda_output/01_distributions.png
+
+======================================================================
+4. TRENDS OVER TIME (daily mean)
+======================================================================
+  [saved] eda_output/02_timeseries_daily.png
+
+======================================================================
+5. DAILY AND SEASONAL PATTERNS
+======================================================================
+  [saved] eda_output/03_daily_and_seasonal_cycles.png
+
+Peak local hour per metric:
+           us_aqi  temperature_2m  precipitation  relative_humidity_2m  uv_index  wind_speed_10m
+peak_hour      18              14              3                     6        12              14
+
+Highest / lowest month per metric:
+        us_aqi temperature_2m precipitation relative_humidity_2m uv_index wind_speed_10m
+highest    Jan            Jun           Jul                  Aug      Jun            Apr
+lowest     Apr            Jan           Dec                  May      Jan            Nov
+
+======================================================================
+6. AQI DEEP DIVE
+======================================================================
+Share of hours per AQI category (%):
+us_aqi
+Good               0.1
+Moderate          42.4
+Sensitive         40.4
+Unhealthy         16.8
+Very unhealthy     0.2
+Hazardous          0.0
+
+hours with AQI > 500 (beyond official scale): 0
+
+Monthly mean AQI per year (shows the winter smog season and year-to-year change):
+time   2022   2023   2024   2025   2026
+Jan     NaN  146.0  154.0  133.0  143.0
+Feb     NaN  132.0   95.0   97.0  109.0
+Mar     NaN  105.0   86.0   85.0   90.0
+Apr     NaN   86.0   79.0   92.0   80.0
+May     NaN   95.0   90.0  119.0  104.0
+Jun     NaN  111.0  111.0  126.0  111.0
+Jul     NaN  117.0  135.0  117.0  122.0
+Aug   111.0  128.0   99.0  114.0  125.0
+Sep   135.0  109.0  113.0  108.0  132.0
+Oct   119.0   86.0  100.0   98.0  101.0
+Nov   121.0   93.0  126.0  130.0  125.0
+Dec   132.0  104.0  134.0  148.0    NaN
+  [saved] eda_output/04_aqi.png
+
+======================================================================
+7. PRECIPITATION AND RAIN PROBABILITY
+======================================================================
+dry hours (<= 0.1 mm): 92.5%  |  rainy hours: 7.5%
+rainy days (any hour > 0.1 mm): 38.4% of days
+heaviest hour: 21.5 mm | heaviest day: 68.2 mm
+
+% rainy hours by month:
+         Jan  Feb   Mar  Apr  May  Jun   Jul   Aug  Sep  Oct  Nov  Dec
+rainy_%  5.2  6.2  10.2  8.5  4.0  6.1  17.0  17.6  6.9  3.4  3.5  1.4
+  [saved] eda_output/05_rain.png
+
+======================================================================
+8. WIND
+======================================================================
+mean speed 6.8 km/h | calm hours (<2 km/h): 5.8%
+
+Share of hours wind blows FROM each direction (%):
+wind_direction_10m     N    NE     E   SE    S   SW     W    NW
+share_%             14.6  14.3  12.0  7.7  3.5  3.9  10.7  33.3
+  [saved] eda_output/06_wind.png
+
+======================================================================
+9. CORRELATIONS
+======================================================================
+  [saved] eda_output/07_correlation_heatmap.png
+
+us_aqi: strongest relationships
+  pm2_5 (+0.57), pm10 (+0.51), sulphur_dioxide (+0.35), aerosol_optical_depth (+0.31), carbon_monoxide (+0.27)
+
+temperature_2m: strongest relationships
+  apparent_temperature (+0.97), pressure_msl (-0.80), dew_point_2m (+0.66), ozone (+0.64), uv_index (+0.50)
+
+precipitation: strongest relationships
+  cloud_cover (+0.25), relative_humidity_2m (+0.22), aerosol_optical_depth (+0.21), wind_gusts_10m (+0.19), wind_speed_10m (+0.15)
+
+relative_humidity_2m: strongest relationships
+  dew_point_2m (+0.48), ozone (-0.42), uv_index (-0.39), aerosol_optical_depth (+0.33), temperature_2m (-0.32)
+
+uv_index: strongest relationships
+  ozone (+0.71), nitrogen_dioxide (-0.53), temperature_2m (+0.50), apparent_temperature (+0.46), relative_humidity_2m (-0.39)
+
+wind_speed_10m: strongest relationships
+  wind_gusts_10m (+0.80), carbon_monoxide (-0.22), ozone (+0.18), nitrogen_dioxide (-0.18), pm2_5 (-0.17)
+
+======================================================================
+10. MEMORY (AUTOCORRELATION) AND NAIVE BASELINE
+======================================================================
+Autocorrelation (how much the value now resembles the value L hours ago):
+      us_aqi  temperature_2m  precipitation  relative_humidity_2m  uv_index  wind_speed_10m
+1h      0.98            0.99           0.45                  0.96      0.93            0.77
+3h      0.86            0.92           0.23                  0.84      0.51            0.49
+6h      0.70            0.78           0.14                  0.63     -0.14            0.30
+12h     0.62            0.63           0.07                  0.46     -0.36            0.16
+24h     0.80            0.97           0.07                  0.83      0.94            0.25
+48h     0.67            0.95           0.03                  0.74      0.92            0.18
+168h    0.50            0.91           0.03                  0.61      0.90            0.13
+
+NAIVE BASELINE (predict 'value from 24 hours ago') - your models must beat these:
+                        RMSE     MAE     R2
+metric                                     
+us_aqi                19.397  14.120  0.609
+temperature_2m         2.007   1.448  0.935
+precipitation          0.941   0.216 -0.857
+relative_humidity_2m  11.693   8.559  0.651
+uv_index               0.733   0.265  0.878
+wind_speed_10m         4.627   3.397 -0.508
+
+Rain yes/no naive accuracy: 88.0%  (high only because most hours are dry; judge rain with precision/recall, not accuracy)

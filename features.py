@@ -12,7 +12,7 @@ HORIZON = 24                        # forecast 24 hours ahead
 RAIN_THRESHOLD = 0.1                # mm/h above this = rain
 
 LAGS = [1, 3, 6, 12, 24, 48, 168]   # hours back (168 = same hour one week ago)
-ROLL_WINDOWS = [6, 24, 72]          # hours
+ROLL_WINDOWS = [6, 24, 72]          # hour
 
 TARGET_COLS = ["us_aqi", "temperature_2m", "precipitation",
                "relative_humidity_2m", "uv_index", "wind_speed_10m"]
@@ -25,7 +25,7 @@ DROP_COLS = ["rain", "city", "n_imputed", "wind_direction_10m"]
 MIN_HISTORY = max(LAGS) + 1         # rows needed to build one complete live feature row
 
 
-# ------------------------------- FEATURES -----------------------------------
+#  Features
 def _cyclical(f, name, values, period):
     """Encode a cycle as sin/cos so the end wraps to the start (hour 23 next to 0)."""
     angle = 2 * np.pi * values / period
@@ -87,7 +87,7 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-# -------------------------------- TARGETS -----------------------------------
+# TARGETS
 def make_targets(df: pd.DataFrame) -> pd.DataFrame:
     """Value 24 hours AFTER each row (shift(-24)). The last 24 rows get NaN:
     they are used for forecasting only, never for training."""
@@ -126,7 +126,7 @@ def training_rows(ds):
     return ds.dropna()
 
 
-# --------------------------------- SPLIT ------------------------------------
+# SPLIT
 def time_split(ds, val_days=180, gap_hours=24):
     """Train on the past, validate on the most recent val_days. A gap of 24h
     keeps training targets from reaching into the validation period."""
@@ -136,7 +136,7 @@ def time_split(ds, val_days=180, gap_hours=24):
     return train, val
 
 
-# ----------------------------- LIVE (FORECAST AGENT) ------------------------
+# LIVE (FORECAST AGENT) 
 def latest_feature_row(df: pd.DataFrame) -> pd.DataFrame:
     """Features for the newest hour. Needs at least MIN_HISTORY rows of history."""
     if len(df) < MIN_HISTORY:
@@ -147,7 +147,7 @@ def latest_feature_row(df: pd.DataFrame) -> pd.DataFrame:
     return row
 
 
-# ------------------------------ LEAKAGE CHECK -------------------------------
+#  LEAKAGE CHECK 
 def verify_no_leakage(df, n_checks=5, seed=0):
     """Cut the data at random points. Features for the last kept row must be
     identical whether or not the future rows exist. If not, a feature peeks ahead."""
@@ -164,7 +164,7 @@ def verify_no_leakage(df, n_checks=5, seed=0):
     return ok
 
 
-# ---------------------------------- RUN -------------------------------------
+#  RUN 
 def run(df):
     pd.set_option("display.width", 200, "display.max_columns", None)
     ds = make_dataset(df)

@@ -4,3 +4,11 @@
 __pycache__/
 .env
 "@ | Set-Content .gitignore
+*.joblib
+*.pt
+
+*.joblib
+*.pt
+.jpg
+*.jpeg
+*.png

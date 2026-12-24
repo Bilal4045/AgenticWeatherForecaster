@@ -9,3 +9,5 @@ torch
 shap
 joblib
 pyarrow
+hopsworks[python]
+python-dotenv

@@ -20,7 +20,11 @@ jobs:
       - run: python trains_models.py
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      - run: python register_models.py
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
       - uses: actions/upload-artifact@v4
         with:
           name: models
           path: models/
+      

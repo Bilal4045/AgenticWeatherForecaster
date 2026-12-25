@@ -8,6 +8,9 @@ Three models per metric: Prophet (statistical), LightGBM (classical), LSTM (neur
     python Backfill.py          # creates/updates data/clean_<city>.parquet
     python trains_models.py
 """
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 import argparse, json
 from pathlib import Path
 
@@ -158,6 +161,12 @@ def train_metric(df, feats, targets, name, col, epochs):
     models["lightgbm"] = fit_lgbm(gbm, X, y if rain else delta, tr, va)
     preds["lightgbm"] = gbm.predict(X) + (0 if rain else now)
 
+   # 3. Ridge regression 
+    ridge = make_pipeline(StandardScaler(), Ridge(alpha=10.0))
+    ridge.fit(X[tr], (y if rain else delta)[tr])
+    models["ridge"] = ridge
+    preds["ridge"] = ridge.predict(X) + (0 if rain else now)
+
     # 3. Neural network: LSTM on the last 72 hours
     p, models["lstm"] = train_lstm(feats, delta, pos, tr, va, epochs)
     preds["lstm"] = p + now
@@ -177,6 +186,7 @@ def train_metric(df, feats, targets, name, col, epochs):
     folder.mkdir(parents=True, exist_ok=True)
     joblib.dump(models["prophet"], folder / "prophet.joblib")
     joblib.dump(models["lightgbm"], folder / "lightgbm.joblib")
+    joblib.dump(models["ridge"], folder / "ridge.joblib")
     torch.save(models["lstm"], folder / "lstm.pt")
 
     import shap                                         # explainability (LightGBM)

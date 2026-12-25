@@ -12,7 +12,7 @@ from trains_models import LSTM, TARGETS, degrees
 import hopsworks
 from dotenv import load_dotenv
 
-FILES = {"lightgbm": "lightgbm.joblib", "prophet": "prophet.joblib", "lstm": "lstm.pt"}
+FILES = {"lightgbm": "lightgbm.joblib","ridge": "ridge.joblib", "prophet": "prophet.joblib", "lstm": "lstm.pt"}
 TOP = {"humidity": 100, "aqi": 500}
 
 
@@ -47,7 +47,7 @@ def forecast_value(name, column, folder, data):
     now = data[column].iloc[-1]
     kind = champion(folder)
 
-    if kind == "lightgbm":
+    if kind in ("lightgbm", "ridge"):
         pred = joblib.load(folder / FILES[kind]).predict(row)[0]
         if name != "precipitation":          # others predict the change from now
             pred += now

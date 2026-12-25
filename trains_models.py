@@ -18,6 +18,8 @@ import torch
 from lightgbm import LGBMClassifier, LGBMRegressor, early_stopping
 from prophet import Prophet
 from prophet.serialize import model_to_json
+import hopsworks
+from dotenv import load_dotenv
 from sklearn.metrics import (brier_score_loss, f1_score, mean_absolute_error, mean_squared_error,
                              precision_score, r2_score, recall_score, roc_auc_score)
 from torch import nn
@@ -252,13 +254,25 @@ def train_wind_direction(df, feats, targets):
     return result
 
 
+def load_from_hopsworks():
+    """Hourly data and features from the Hopsworks feature view."""
+    load_dotenv()
+    fs = hopsworks.login().get_feature_store()
+    fv = fs.get_feature_view("weather_forecast_fv", version=1)
+    df = fv.get_batch_data(read_options={"arrow_flight_config": {"timeout": 900}})
+    df["time"] = pd.to_datetime(df["time"], utc=True)
+    return df.set_index("time").sort_index().asfreq("h")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--epochs", type=int, default=30)
     args = ap.parse_args()
 
-    df = load_clean().sort_index().asfreq("h")
-    feats, targets = build_features(df), make_targets(df)
+    df = load_from_hopsworks()
+    saved = json.loads((OUT / "feature_columns.json").read_text())
+    cols = saved["features"] if isinstance(saved, dict) else saved   # same order as features.py
+    feats, targets = df[cols], make_targets(df)
     print(f"rows: {len(df)} | features: {feats.shape[1]} | {df.index.min()} -> {df.index.max()}")
 
     OUT.mkdir(exist_ok=True)

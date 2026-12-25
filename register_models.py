@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 
 OUT = Path("models")
 NAMES = ["aqi", "temperature", "precipitation", "humidity", "uv_index", "wind"]
-FILES = {"lightgbm": "lightgbm.joblib", "prophet": "prophet.joblib", "lstm": "lstm.pt"}
+FILES = {"lightgbm": "lightgbm.joblib", "ridge": "ridge.joblib", "prophet": "prophet.joblib", "lstm": "lstm.pt"}
 EXTRA = {"precipitation": "rain_probability.joblib", "wind": "wind_direction.joblib"}
 
 

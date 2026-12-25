@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install pandas pyarrow requests python-dotenv "hopsworks[python]"
+      - run: pip install pandas pyarrow requests python-dotenv "hopsworks[python]==5.2.*"
       - run: python hourly_pipeline.py
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}

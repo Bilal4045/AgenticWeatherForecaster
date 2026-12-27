@@ -42,4 +42,4 @@ jobs:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-          TRAIN_WORKFLOW: daily.yml
+          TRAIN_WORKFLOW: train.yml

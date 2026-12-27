@@ -11,3 +11,6 @@ joblib
 pyarrow
 hopsworks[python]
 python-dotenv
+langgraph
+groq
+scipy

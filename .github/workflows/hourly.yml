@@ -8,6 +8,7 @@ on:
 
 concurrency:
   group: hourly-features
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -29,7 +30,7 @@ jobs:
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
-          pip install "hopsworks[python]==5.2.*" langgraph requests python-dotenv
+          pip install "hopsworks[python]==5.2.*" langgraph groq scipy requests python-dotenv
 
       - name: Ingest features
         run: python hourly_pipeline.py
@@ -42,4 +43,5 @@ jobs:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           TRAIN_WORKFLOW: train.yml

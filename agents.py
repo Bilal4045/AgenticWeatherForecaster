@@ -107,6 +107,27 @@ HAZARD_RULES = {
 
 METRICS_JSON = Path("models/metrics.json")
 
+METRIC_UNITS = {
+    "aqi": "US AQI",
+    "temperature": "°C",
+    "precipitation": "mm/h",
+    "rain_probability": "%",
+    "humidity": "%",
+    "uv_index": "UV index",
+    "wind": "km/h",
+    "wind_direction": "°",
+}
+
+
+def _format_metric(key: str, val: float) -> str:
+    """Format a forecast value with explicit units for prompts and fallbacks."""
+    if key == "rain_probability":
+        return f"{val * 100:.0f}%"
+    unit = METRIC_UNITS.get(key, "")
+    if unit in ("°C", "%", "°"):
+        return f"{val:.2f}{unit}"
+    return f"{val:.2f} {unit}".strip()
+
 
 # ------------------------------ SHARED STATE --------------------------------
 class AgentState(TypedDict):
@@ -530,7 +551,10 @@ def build_graph(fs, registry):
             print(f"[alert_agent] Continuing hazard(s) {curr_keys}; skipping duplicate LLM alert.")
             return state
 
-        lines = [f"- {h['metric']} = {h['value']} ({h['severity']}: {h['label']})" for h in hazards]
+        lines = [
+            f"- {h['metric']} = {_format_metric(h['metric'], h['value'])} ({h['severity']}: {h['label']})"
+            for h in hazards
+        ]
         fallback = (
             f"WEATHER ALERT for {state['city']} ({state['target_time']}):\n"
             + "\n".join(lines)
@@ -610,7 +634,7 @@ def build_graph(fs, registry):
     def weather_report_node(state: AgentState) -> AgentState:
         fc = state["forecast"]
         tgt_pkt = pd.Timestamp(state["target_time"]).tz_convert(TZ).strftime("%d %b %Y, %H:%M PKT")
-        summary = "\n".join(f"- {k}: {v['value']}" for k, v in fc.items())
+        summary = "\n".join(f"- {k}: {_format_metric(k, v['value'])}" for k, v in fc.items())
         alert_block = state["alert_text"] or "No active weather alerts."
 
         fallback = (
@@ -621,7 +645,8 @@ def build_graph(fs, registry):
         system_prompt = (
             "You are a TV weather presenter. Write one clear, engaging, news-style "
             "24-hour weather and air-quality report from the provided forecast and alerts. "
-            "Keep it accurate and under 180 words."
+            "Use the exact values and units provided (do not convert units or invent highs/lows "
+            "that are not given). Keep it accurate and under 180 words."
         )
         user_prompt = (
             f"City: {state['city']}\nForecast valid for: {tgt_pkt}\n"

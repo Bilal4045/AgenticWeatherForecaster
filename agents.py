@@ -51,15 +51,18 @@ FG_AGENT_CALL_LOG = "agent_call_log"
 FG_DRIFT_LOG = "drift_log"
 
 # Drift thresholds
-DATA_DRIFT_KS_THRESHOLD = 0.35     # KS statistic threshold on live vs reference window
+DATA_DRIFT_KS_THRESHOLD = 0.50     # KS statistic threshold on 7d live vs reference window
 DATA_DRIFT_PVAL_THRESHOLD = 0.01   # statistical significance cutoff
+DATA_DRIFT_MIN_FEATURES = 3        # require multiple drifted features before data-drift retrain
 MODEL_DRIFT_RATIO_THRESHOLD = 1.50 # recent RMSE > 1.5x validation RMSE
-REF_LOOKBACK_DAYS = 30             # historical baseline window for data drift
-LIVE_WINDOW_HOURS = 48             # recent hours checked for data/model drift
+REF_LOOKBACK_DAYS = int(os.getenv("REF_LOOKBACK_DAYS", "90"))  # reference window for data drift
+LIVE_WINDOW_HOURS = 168            # 7-day window reduces autocorrelation / single-front noise
+RETRAIN_COOLDOWN_HOURS = 24        # at most one drift-triggered retrain per 24h
 
-# Key features monitored for data drift (covers all 6 metrics + core drivers)
+# Key features monitored for data drift (excludes zero-inflated precipitation;
+# precipitation model drift is still monitored in detect_model_drift)
 DRIFT_FEATURES = [
-    "us_aqi", "pm2_5", "temperature_2m", "precipitation",
+    "us_aqi", "pm2_5", "temperature_2m",
     "relative_humidity_2m", "uv_index", "wind_speed_10m", "pressure_msl",
 ]
 
@@ -121,6 +124,9 @@ class AgentState(TypedDict):
     should_write_report: bool
     weather_report: str
     last_report_time: Optional[str]
+    last_retrain_time: Optional[str]
+    prev_hazards: List[str]
+    active_hazards: List[str]
     agent_calls: List[Dict[str, Any]]
     force_report: bool
 
@@ -147,11 +153,15 @@ def save_forecast_ledger(fs, state: AgentState) -> None:
     )
     run_ts = pd.Timestamp(state["run_time"]).tz_convert("UTC")
     tgt_ts = pd.Timestamp(state["target_time"]).tz_convert("UTC")
-    # Store compact state snapshot on the summary row so the next run can resume it
+    # Store compact state snapshot on the summary row so the next run & dashboard can resume it
     compact_state = json.dumps({
         "run_id": state["run_id"],
         "last_report_time": state.get("last_report_time"),
+        "last_retrain_time": state.get("last_retrain_time"),
         "new_alert": state.get("new_alert", False),
+        "active_hazards": state.get("active_hazards", []),
+        "last_alert_text": (state.get("alert_text") or "")[:1500],
+        "weather_report": (state.get("weather_report") or "")[:2000],
         "drift_detected": state.get("drift_detected", False),
         "retrain_triggered": state.get("retrain_triggered", False),
     })
@@ -309,16 +319,33 @@ def check_hazards(forecast: Dict[str, Any]) -> List[Dict[str, Any]]:
     return hazards
 
 
+def _make_error_log(agent_name: str, run_id: str, error: Exception) -> Dict[str, Any]:
+    """Build a failure log entry for non-LLM agent errors."""
+    return {
+        "call_id": str(uuid.uuid4())[:8],
+        "run_id": run_id,
+        "time": pd.Timestamp.now(tz="UTC").isoformat(),
+        "agent": agent_name,
+        "model": "system",
+        "prompt": "",
+        "response": "",
+        "latency_ms": 0.0,
+        "status": "failed",
+        "error": f"{type(error).__name__}: {error}"[:1000],
+    }
+
+
 # ---------------------- GITHUB ACTIONS RETRAIN TRIGGER ----------------------
 def trigger_retrain(reason: str) -> str:
-    """Trigger train.yml via GitHub Actions workflow_dispatch API."""
+    """Trigger training workflow via GitHub Actions workflow_dispatch API."""
     token = os.getenv("GITHUB_TOKEN")
     repo = os.getenv("GITHUB_REPOSITORY")
+    workflow = os.getenv("TRAIN_WORKFLOW", "train.yml").strip() or "train.yml"
     if not token or not repo:
-        print("[drift_agent] GITHUB_TOKEN/GITHUB_REPOSITORY not set; cannot dispatch train.yml")
+        print(f"[drift_agent] GITHUB_TOKEN/GITHUB_REPOSITORY not set; cannot dispatch {workflow}")
         return "alert_only_missing_github_token"
 
-    url = f"https://api.github.com/repos/{repo}/actions/workflows/train.yml/dispatches"
+    url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches"
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -326,13 +353,31 @@ def trigger_retrain(reason: str) -> str:
     try:
         r = requests.post(url, headers=headers, json={"ref": "main"}, timeout=20)
         if r.status_code == 204:
-            print(f"[drift_agent] Triggered train.yml retrain ({reason})")
+            print(f"[drift_agent] Triggered {workflow} retrain ({reason})")
             return "retrain_triggered"
         print(f"[drift_agent] Dispatch failed: HTTP {r.status_code} {r.text}")
         return f"dispatch_failed_http_{r.status_code}"
     except Exception as e:
         print(f"[drift_agent] Dispatch error: {e}")
         return f"dispatch_error_{type(e).__name__}"
+
+
+def notify_team_drift(events: List[Dict[str, Any]], action: str) -> None:
+    """Send optional webhook notification to the team when drift crosses threshold."""
+    webhook = os.getenv("DRIFT_WEBHOOK_URL", "").strip()
+    if not webhook:
+        print("[drift_agent] DRIFT_WEBHOOK_URL not set; skipping external team notification.")
+        return
+    summary = "\n".join(
+        f"- {e['metric']} ({e['drift_type']}): score={e['score']} >= threshold={e['threshold']}"
+        for e in events
+    )
+    text = f"AgentWeather Drift Alert ({len(events)} event(s), action={action}):\n{summary}"
+    try:
+        requests.post(webhook, json={"text": text, "content": text}, timeout=15)
+        print("[drift_agent] Team drift notification sent.")
+    except Exception as e:
+        print(f"[drift_agent] Team webhook notification failed: {e}")
 
 
 # ---------------------------- DRIFT DETECTORS -------------------------------
@@ -469,11 +514,20 @@ def build_graph(fs, registry):
     def alert_node(state: AgentState) -> AgentState:
         hazards = check_hazards(state["forecast"])
         state["hazards"] = hazards
-        state["new_alert"] = len(hazards) > 0
+        curr_keys = sorted({f"{h['metric']}:{h['severity']}" for h in hazards})
+        prev_keys = set(state.get("prev_hazards", []))
+        new_keys = set(curr_keys) - prev_keys
+
+        state["active_hazards"] = curr_keys
+        state["new_alert"] = len(new_keys) > 0
 
         if not hazards:
             state["alert_text"] = ""
             print("[alert_agent] No hazards triggered.")
+            return state
+
+        if not state["new_alert"]:
+            print(f"[alert_agent] Continuing hazard(s) {curr_keys}; skipping duplicate LLM alert.")
             return state
 
         lines = [f"- {h['metric']} = {h['value']} ({h['severity']}: {h['label']})" for h in hazards]
@@ -509,11 +563,33 @@ def build_graph(fs, registry):
         state["retrain_triggered"] = False
 
         if events:
-            action = trigger_retrain(f"{len(events)} drift event(s)")
+            model_events = [e for e in events if e["drift_type"] == "model_drift"]
+            data_events = [e for e in events if e["drift_type"] == "data_drift"]
+            should_retrain = bool(model_events) or (len(data_events) >= DATA_DRIFT_MIN_FEATURES)
+
+            last_ret = state.get("last_retrain_time")
+            hours_since_retrain = (
+                (pd.Timestamp.now(tz="UTC") - pd.Timestamp(last_ret).tz_convert("UTC")).total_seconds() / 3600
+                if last_ret else 999.0
+            )
+            in_cooldown = hours_since_retrain < RETRAIN_COOLDOWN_HOURS
+
+            if not should_retrain:
+                action = "warning_only_mild_data_drift"
+            elif in_cooldown:
+                action = f"skipped_retrain_cooldown_{hours_since_retrain:.1f}h"
+            else:
+                action = trigger_retrain(f"{len(events)} drift event(s)")
+                if action == "retrain_triggered":
+                    state["last_retrain_time"] = now_iso
+                    state["retrain_triggered"] = True
+
             for ev in events:
                 ev["action_taken"] = action
-            state["retrain_triggered"] = (action == "retrain_triggered")
-            print(f"[drift_agent] DRIFT DETECTED ({len(events)} events) -> action={action}")
+            if should_retrain and not in_cooldown:
+                notify_team_drift(events, action)
+            print(f"[drift_agent] DRIFT DETECTED ({len(events)} events: "
+                  f"{len(data_events)} data, {len(model_events)} model) -> action={action}")
         else:
             print("[drift_agent] No data or model drift detected.")
 
@@ -601,19 +677,26 @@ def main():
         "forecast": {},
         "hazards": [],
         "new_alert": False,
-        "alert_text": "",
+        "alert_text": prev.get("last_alert_text", ""),
         "drift_events": [],
         "drift_detected": False,
         "retrain_triggered": False,
         "should_write_report": False,
-        "weather_report": "",
+        "weather_report": prev.get("weather_report", ""),
         "last_report_time": prev.get("last_report_time"),
+        "last_retrain_time": prev.get("last_retrain_time"),
+        "prev_hazards": prev.get("active_hazards", []),
+        "active_hazards": [],
         "agent_calls": [],
         "force_report": args.force_report,
     }
 
     app = build_graph(fs, registry)
-    final_state = app.invoke(initial_state)
+    try:
+        final_state = app.invoke(initial_state)
+    except Exception as e:
+        save_agent_call_logs(fs, [_make_error_log("langgraph_pipeline", initial_state["run_id"], e)])
+        raise
 
     # Persist all 3 required Feature Store logs
     save_forecast_ledger(fs, final_state)

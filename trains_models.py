@@ -161,13 +161,13 @@ def train_metric(df, feats, targets, name, col, epochs):
     models["lightgbm"] = fit_lgbm(gbm, X, y if rain else delta, tr, va)
     preds["lightgbm"] = gbm.predict(X) + (0 if rain else now)
 
-   # 3. Ridge regression 
+    # 3. Classical ML: Ridge regression
     ridge = make_pipeline(StandardScaler(), Ridge(alpha=10.0))
     ridge.fit(X[tr], (y if rain else delta)[tr])
     models["ridge"] = ridge
     preds["ridge"] = ridge.predict(X) + (0 if rain else now)
 
-    # 3. Neural network: LSTM on the last 72 hours
+    # 4. Neural network: LSTM on the last 72 hours
     p, models["lstm"] = train_lstm(feats, delta, pos, tr, va, epochs)
     preds["lstm"] = p + now
 
@@ -189,9 +189,14 @@ def train_metric(df, feats, targets, name, col, epochs):
     joblib.dump(models["ridge"], folder / "ridge.joblib")
     torch.save(models["lstm"], folder / "lstm.pt")
 
-    import shap                                         # explainability (LightGBM)
+    # Explainability: exact linear attribution if Ridge wins, else LightGBM SHAP
     sample = X[te].sample(min(1000, int(te.sum())), random_state=42)
-    sv = shap.TreeExplainer(gbm).shap_values(sample)
+    if best == "ridge":
+        x_scaled = ridge.named_steps["standardscaler"].transform(sample)
+        sv = x_scaled * ridge.named_steps["ridge"].coef_
+    else:
+        import shap
+        sv = shap.TreeExplainer(gbm).shap_values(sample)
     pd.Series(np.abs(sv).mean(0), index=X.columns).sort_values(ascending=False) \
       .to_csv(folder / "shap_importance.csv", header=["mean_abs_shap"])
 
@@ -280,7 +285,10 @@ def main():
     args = ap.parse_args()
 
     df = load_from_hopsworks()
-    saved = json.loads((OUT / "feature_columns.json").read_text())
+    fc_path = OUT / "feature_columns.json"
+    if not fc_path.exists():
+        fc_path = Path("data") / "feature_columns.json"
+    saved = json.loads(fc_path.read_text())
     cols = saved["features"] if isinstance(saved, dict) else saved   # same order as features.py
     feats, targets = df[cols], make_targets(df)
     print(f"rows: {len(df)} | features: {feats.shape[1]} | {df.index.min()} -> {df.index.max()}")

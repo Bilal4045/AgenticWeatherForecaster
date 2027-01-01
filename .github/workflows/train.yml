@@ -6,6 +6,10 @@ on:
       timezone: "Asia/Karachi"
   workflow_dispatch:
 
+concurrency:
+  group: model-training
+  cancel-in-progress: false
+
 jobs:
   train:
     runs-on: ubuntu-latest

@@ -180,6 +180,7 @@ def run(df):
         "lags": sum('_lag' in c for c in feats),
         "rolling": sum('_roll' in c or c.startswith('precip_sum') for c in feats),
         "rate of change": sum('_diff' in c for c in feats),
+        "derived": sum(c in ('hours_since_rain', 'temp_dew_spread', 'pm_ratio') for c in feats),
     }
     print("feature groups:", groups)
 

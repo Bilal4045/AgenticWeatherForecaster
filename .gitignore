@@ -1,15 +1,10 @@
-@"
 .venv/
 *.parquet
 __pycache__/
 .env
-"@ | Set-Content .gitignore
 *.joblib
 *.pt
-
-*.joblib
-*.pt
-
-.jpg
+*.jpg
 *.jpeg
 *.png
+!eda_output/*.png

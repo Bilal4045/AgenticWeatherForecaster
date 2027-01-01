@@ -57,7 +57,8 @@ def main():
             )
             continue
 
-        # Store both validation (for promotion & drift checks) and test metrics
+        # Store validation (for promotion & drift checks), test, and baseline metrics
+        base_test_rmse = report[name]["scores"]["baseline_24h"]["test"]["rmse"]
         metrics_to_save = {
             "val_rmse": float(val_scores["rmse"]),
             "val_mae": float(val_scores["mae"]),
@@ -65,9 +66,21 @@ def main():
             "rmse": float(test_scores["rmse"]),
             "mae": float(test_scores["mae"]),
             "r2": float(test_scores["r2"]),
+            "baseline_rmse": float(base_test_rmse),
+            "improvement_pct": float(report[name]["improvement_pct"]),
         }
+        if name == "precipitation" and "rain_probability" in report:
+            rp = report["rain_probability"]
+            metrics_to_save["rain_roc_auc"] = float(rp["roc_auc"])
+            metrics_to_save["rain_brier"] = float(rp["brier"])
+        if name == "wind" and "wind_direction" in report:
+            wd = report["wind_direction"]
+            metrics_to_save["wind_angle_error"] = float(wd["mean_angle_error"])
 
         files = [OUT / name / FILES[best], OUT / "feature_columns.json"]
+        shap_file = OUT / name / "shap_importance.csv"
+        if shap_file.exists():
+            files.append(shap_file)
         if name in EXTRA:
             files.append(OUT / name / EXTRA[name])
 
